@@ -30,6 +30,10 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
     private var offItem: NSMenuItem!
     private var lowMenuItem: NSMenuItem!
     private var highMenuItem: NSMenuItem!
+    /// «Свой…» в конце каждого списка порогов: ведёт к ползункам в настройках
+    /// и отмечен галочкой, когда порог не совпадает ни с одним из готовых.
+    private var lowCustomItem: NSMenuItem!
+    private var highCustomItem: NSMenuItem!
 
     private var energyItem: NSMenuItem!
     /// Пункты режима энергии — у батареи и у сети свои, как в Настройках.
@@ -373,10 +377,12 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
 
         lowMenuItem = NSMenuItem(title: L("menu.charging.low"), action: nil, keyEquivalent: "")
         lowMenuItem.submenu = thresholdMenu([20, 25, 30, 35, 40, 50], #selector(setLow(_:)))
+        lowCustomItem = addCustomItem(to: lowMenuItem.submenu!)
         submenu.addItem(lowMenuItem)
 
         highMenuItem = NSMenuItem(title: L("menu.charging.high"), action: nil, keyEquivalent: "")
         highMenuItem.submenu = thresholdMenu([60, 70, 75, 80, 90, 100], #selector(setHigh(_:)))
+        highCustomItem = addCustomItem(to: highMenuItem.submenu!)
         submenu.addItem(highMenuItem)
 
         return submenu
@@ -439,6 +445,13 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
             submenu.addItem(item)
         }
         return submenu
+    }
+
+    private func addCustomItem(to submenu: NSMenu) -> NSMenuItem {
+        submenu.addItem(.separator())
+        let item = actionItem(L("menu.charging.custom"), #selector(openLimitsSettings))
+        submenu.addItem(item)
+        return item
     }
 
     // MARK: - Обновление состояния
@@ -532,8 +545,19 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
         chargeItem.state = chargingNow ? .on : .off
         chargeItem.isEnabled = live && !chargingNow && (status?.percentage ?? 0) < cfg.high
 
-        for item in lowMenuItem.submenu?.items ?? [] { item.state = (item.tag == cfg.low) ? .on : .off }
-        for item in highMenuItem.submenu?.items ?? [] { item.state = (item.tag == cfg.high) ? .on : .off }
+        updateThresholdMenu(lowMenuItem, custom: lowCustomItem, value: cfg.low)
+        updateThresholdMenu(highMenuItem, custom: highCustomItem, value: cfg.high)
+    }
+
+    /// Порог, заданный ползунком или из терминала, может не совпасть ни с
+    /// одним готовым значением — тогда галочка стоит на «Свой» и в нём же
+    /// видно, какой порог сейчас.
+    private func updateThresholdMenu(_ parent: NSMenuItem, custom: NSMenuItem, value: Int) {
+        let presets = parent.submenu?.items.filter { $0.tag > 0 } ?? []
+        for item in presets { item.state = (item.tag == value) ? .on : .off }
+        let isCustom = !presets.contains { $0.tag == value }
+        custom.state = isCustom ? .on : .off
+        custom.title = isCustom ? L("menu.charging.customValue", value) : L("menu.charging.custom")
     }
 
     /// Режим энергии — системный переключатель: его меняют и в Настройках, и в
@@ -680,6 +704,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
     }
 
     @objc private func openSettings() { settingsWindow.show(actions: self) }
+    @objc private func openLimitsSettings() { settingsWindow.show(actions: self, focus: .limits) }
 
     @objc private func setLow(_ sender: NSMenuItem)  { mutate { $0.low = sender.tag } }
     @objc private func setHigh(_ sender: NSMenuItem) { mutate { $0.high = sender.tag } }
@@ -718,6 +743,10 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
 
     func settingsOpenLoginItems() {
         SMAppService.openSystemSettingsLoginItems()
+    }
+
+    func settingsSetLimits(low: Int, high: Int) {
+        mutate { $0.low = low; $0.high = high }
     }
 
     func settingsSetMagSafeLED(_ enabled: Bool) {

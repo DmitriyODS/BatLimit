@@ -5,6 +5,12 @@ import BatLimitCore
 // Окно настроек. Сюда убрано всё, что настраивают один раз и потом забывают:
 // автозапуск, вид значка, индикатор MagSafe и сама служба. В меню строки
 // остались только те, за которыми туда и заходят, — заряд и энергия.
+// Пороги есть и там, и здесь: в меню — готовые значения, здесь — любые с шагом 5 %.
+
+/// Раздел, к которому окно прокручивается при открытии из меню.
+enum SettingsFocus: Hashable {
+    case limits
+}
 
 /// Что окно настроек умеет попросить у приложения. Установка службы и
 /// автозапуск живут в `MenuController`: там же запрос пароля и диалоги.
@@ -15,6 +21,7 @@ protocol SettingsActions: AnyObject {
 
     func settingsInstallService()
     func settingsUninstallService()
+    func settingsSetLimits(low: Int, high: Int)
     func settingsSetLoginItem(_ enabled: Bool)
     func settingsOpenLoginItems()
     func settingsSetMagSafeLED(_ enabled: Bool)
@@ -33,6 +40,8 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var live = false
     @Published private(set) var loginEnabled = false
     @Published private(set) var loginNeedsApproval = false
+    @Published private(set) var low = Config.fallback.low
+    @Published private(set) var high = Config.fallback.high
     @Published private(set) var magsafeLED = true
     @Published private(set) var magsafeAvailable = true
     @Published private(set) var dischargeToHigh = false
@@ -43,9 +52,20 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var api: String?
     @Published private(set) var autoUpdates = true
     @Published private(set) var canCheckForUpdates = true
+    @Published var focus: SettingsFocus?
 
     weak var actions: SettingsActions?
     private var timer: Timer?
+    /// Пока ползунок тянут, порог пишем только в модель: иначе служба
+    /// дёргала бы зарядку на каждом промежуточном значении, а тик таймера
+    /// возвращал бы ползунок к записанному.
+    private var editingLimits = false
+
+    /// Шаг ползунков и наименьший зазор между порогами — тот же, что
+    /// соблюдает `Config.clamp()`.
+    static let limitStep = 5
+    static let lowRange = 5...95
+    static let highRange = 10...100
 
     var showPercentage: Bool {
         get { AppPreferences.showPercentage }
@@ -86,6 +106,10 @@ final class SettingsModel: ObservableObject {
         live = installState != .notInstalled && (status?.isFresh ?? false)
         loginEnabled = actions?.loginItemEnabled ?? false
         loginNeedsApproval = actions?.loginItemNeedsApproval ?? false
+        if !editingLimits {
+            low = cfg.low
+            high = cfg.high
+        }
         magsafeLED = cfg.magsafeLED
         // Пока служба молчит, о разъёме судить не по чему — не пугаем
         // пользователя надписью «нет MagSafe» на машине, где он есть.
@@ -107,6 +131,31 @@ final class SettingsModel: ObservableObject {
     func setAutoUpdates(_ enabled: Bool) {
         autoUpdates = enabled
         actions?.automaticallyChecksForUpdates = enabled
+    }
+
+    /// Пороги двигают друг друга: нижний не может подняться до верхнего,
+    /// а верхний — опуститься до нижнего.
+    func setLow(_ value: Int) {
+        guard value != low else { return }
+        low = value
+        high = max(high, low + Self.limitStep)
+        if !editingLimits { commitLimits() }
+    }
+
+    func setHigh(_ value: Int) {
+        guard value != high else { return }
+        high = value
+        low = min(low, high - Self.limitStep)
+        if !editingLimits { commitLimits() }
+    }
+
+    func setEditingLimits(_ editing: Bool) {
+        editingLimits = editing
+        if !editing { commitLimits() }
+    }
+
+    private func commitLimits() {
+        actions?.settingsSetLimits(low: low, high: high)
     }
 
     func setMagSafeLED(_ enabled: Bool) {
@@ -139,15 +188,28 @@ struct SettingsView: View {
     @ObservedObject var model: SettingsModel
 
     var body: some View {
-        Form {
-            generalSection
-            chargingSection
-            magsafeSection
-            updatesSection
-            serviceSection
+        ScrollViewReader { proxy in
+            Form {
+                generalSection
+                limitsSection
+                chargingSection
+                magsafeSection
+                updatesSection
+                serviceSection
+            }
+            .formStyle(.grouped)
+            // Окно могли открыть сразу на разделе — прокручиваем, когда
+            // форма уже разложена, а не в момент появления.
+            .onAppear { DispatchQueue.main.async { scroll(proxy) } }
+            .onChange(of: model.focus) { _ in scroll(proxy) }
         }
-        .formStyle(.grouped)
         .frame(width: 460, height: 620)
+    }
+
+    private func scroll(_ proxy: ScrollViewProxy) {
+        guard let focus = model.focus else { return }
+        model.focus = nil
+        withAnimation { proxy.scrollTo(focus, anchor: .top) }
     }
 
     // MARK: - Основные
@@ -180,6 +242,37 @@ struct SettingsView: View {
                 set: { model.showBadge = $0 }))
             Text(L("settings.showBadge.note"))
                 .font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - Пороги
+
+    private var limitsSection: some View {
+        Section(L("settings.section.limits")) {
+            limitSlider(L("settings.limits.low"), value: model.low,
+                        range: SettingsModel.lowRange, set: model.setLow)
+            limitSlider(L("settings.limits.high"), value: model.high,
+                        range: SettingsModel.highRange, set: model.setHigh)
+            Text(L("settings.limits.note"))
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        .disabled(!model.live)
+        .id(SettingsFocus.limits)
+    }
+
+    private func limitSlider(_ title: String, value: Int, range: ClosedRange<Int>,
+                             set: @escaping (Int) -> Void) -> some View {
+        let step = Double(SettingsModel.limitStep)
+        return LabeledContent(title) {
+            HStack {
+                Slider(value: Binding(get: { Double(value) },
+                                      set: { set(Int(($0 / step).rounded() * step)) }),
+                       in: Double(range.lowerBound)...Double(range.upperBound), step: step,
+                       onEditingChanged: { model.setEditingLimits($0) })
+                Text(L("menu.percent", value))
+                    .monospacedDigit()
+                    .frame(minWidth: 44, alignment: .trailing)
+            }
         }
     }
 
@@ -325,9 +418,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private let model = SettingsModel()
 
-    func show(actions: SettingsActions) {
+    func show(actions: SettingsActions, focus: SettingsFocus? = nil) {
         model.actions = actions
         model.refresh()
+        model.focus = focus
 
         if let window {
             activate(window)

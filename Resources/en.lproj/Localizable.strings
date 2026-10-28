@@ -45,6 +45,8 @@
 "menu.charging.off" = "Charge Normally";
 "menu.charging.low" = "Lower Threshold";
 "menu.charging.high" = "Upper Threshold";
+"menu.charging.custom" = "Custom…";
+"menu.charging.customValue" = "Custom: %d%%…";
 
 /* Energy control */
 "menu.energy" = "Energy Control";
@@ -102,6 +104,10 @@
 "settings.showPercentage.note" = "The charge level icon stays either way. The system battery indicator is turned off separately — in System Settings → Control Center.";
 "settings.showBadge" = "Show the charging state badge";
 "settings.showBadge.note" = "A mark to the right of the battery: pause, bolt, plug. Shows what charging is doing.";
+"settings.section.limits" = "Charge Thresholds";
+"settings.limits.low" = "Lower threshold";
+"settings.limits.high" = "Upper threshold";
+"settings.limits.note" = "In Auto mode BatLimit keeps the battery from charging until it drops to the lower threshold, then charges it up to the upper one. “Charge to” stops at the upper threshold too. The thresholds stay at least 5% apart.";
 "settings.section.charging" = "Charge";
 "settings.preventCalibration" = "Keep macOS from calibrating the battery";
 "settings.preventCalibration.note" = "Every few days macOS charges the battery to 100% to refine the charge gauge, lifting every charge limit while it does. With this on, BatLimit moves the dates that decision is based on and restarts the powerd service: the calibration is called off and the charge never goes above your limit. The cost is that the gauge stops being refined, so the percentage and time estimates drift. Every couple of months it is worth turning this off, or charging to 100% once. Turn it off if you want the calibration, and BatLimit will simply step aside while it runs.";

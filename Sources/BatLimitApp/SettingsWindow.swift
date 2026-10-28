@@ -228,6 +228,7 @@ struct SettingsView: View {
                     Button(L("settings.loginItem.open")) {
                         model.actions?.settingsOpenLoginItems()
                     }
+                    .glassButton()
                 }
             }
 
@@ -271,7 +272,8 @@ struct SettingsView: View {
                        onEditingChanged: { model.setEditingLimits($0) })
                 Text(L("menu.percent", value))
                     .monospacedDigit()
-                    .frame(minWidth: 44, alignment: .trailing)
+                    .frame(minWidth: 40)
+                    .glassCapsule()
             }
         }
     }
@@ -291,8 +293,10 @@ struct SettingsView: View {
             if model.calibrationControl {
                 HStack {
                     Button(L("settings.calibration.stop")) { model.stopCalibration() }
+                        .glassButton()
                         .disabled(!model.live || !model.calibrating)
                     Button(L("settings.calibration.start")) { model.startCalibration() }
+                        .glassButton()
                         .disabled(!model.live || model.calibrating)
                 }
                 Text(L("settings.calibration.actions.note"))
@@ -337,6 +341,7 @@ struct SettingsView: View {
                     Button(L("settings.updates.check")) {
                         model.actions?.settingsCheckForUpdates()
                     }
+                    .glassButton()
                     .disabled(!model.canCheckForUpdates)
                 }
             }
@@ -360,21 +365,25 @@ struct SettingsView: View {
                     Button(L("settings.service.reinstall")) {
                         model.actions?.settingsInstallService()
                     }
+                    .glassButton()
                 case .notInstalled:
                     Button(L("settings.service.install")) {
                         model.actions?.settingsInstallService()
                     }
+                    .glassButton(prominent: true)
                     .keyboardShortcut(.defaultAction)
                 case .outdated:
                     Button(L("settings.service.update")) {
                         model.actions?.settingsInstallService()
                     }
+                    .glassButton(prominent: true)
                     .keyboardShortcut(.defaultAction)
                 }
                 Spacer()
                 Button(L("settings.service.remove"), role: .destructive) {
                     model.actions?.settingsUninstallService()
                 }
+                .glassButton()
                 .disabled(model.installState == .notInstalled)
             }
 

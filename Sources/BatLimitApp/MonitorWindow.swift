@@ -194,6 +194,8 @@ struct MonitorView: View {
             tile(L("monitor.tile.temperature"),
                  model.battery?.temperature.map { L("monitor.value.celsius", $0) } ?? none)
         }
+        // Плитки делят фон, но не сливаются: зазор слияния меньше промежутка между ними.
+        .glassGroup(spacing: 0)
     }
 
     private func tile(_ caption: String, _ value: String) -> some View {
@@ -203,7 +205,7 @@ struct MonitorView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
+        .glassCard()
     }
 
     // MARK: - График
@@ -228,7 +230,7 @@ struct MonitorView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 200)
-                    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+                    .glassCard(fallbackOpacity: 0.3)
             } else {
                 chart.frame(height: 220)
                 Text(historyNote).font(.caption).foregroundStyle(.secondary)

@@ -41,6 +41,15 @@ fi
 
 echo "==> Сборка (release, arm64)"
 swift build -c release --arch arm64
+# SwiftPM зовёт clang напрямую, а не через xcrun, и SDK передаёт только через
+# --sysroot. Версию SDK clang по нему не узнаёт и пишет в программу версию
+# минимальной системы — 13.0. Для macOS это сборка под старый SDK: окна
+# рисуются в режиме совместимости, без Liquid Glass. Явный -isysroot это
+# исправляет. Перелинковываем только приложение: служба остаётся байт в байт
+# прежней, и обновление не просит пароль ради неё.
+SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
+swift build -c release --arch arm64 --product BatLimitApp \
+    -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc "$SDK_PATH"
 BIN="$(swift build -c release --arch arm64 --show-bin-path)"
 
 echo "==> Формирование $APP"

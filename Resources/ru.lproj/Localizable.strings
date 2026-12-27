@@ -57,6 +57,18 @@
 "energy.low" = "Экономия энергии";
 "energy.high" = "Высокая производительность";
 
+/* Энергопотребление */
+"sleep.title" = "Энергопотребление";
+"menu.sleep.keepDisplayOn" = "Не выключать экран";
+"menu.sleep.keepAwake" = "Не переводить Mac в спящий режим";
+"menu.sleep.settings" = "Настроить время…";
+"settings.sleep.display" = "Выключать экран";
+"settings.sleep.system" = "Переводить Mac в сон";
+"settings.sleep.minutes" = "%d мин";
+"settings.sleep.never" = "Никогда";
+"settings.sleep.note" = "Выбери время бездействия. Галочка в меню батареи отключает таймер. Сними её, чтобы вернуть прежнее время.";
+"settings.sleep.unavailable" = "Чтобы менять таймеры, проверь состояние службы BatLimit в разделе «Служба» ниже.";
+
 /* Остальное меню */
 "menu.monitor" = "Панель мониторинга…";
 "menu.settings" = "Настройки…";

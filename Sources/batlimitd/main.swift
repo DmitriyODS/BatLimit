@@ -157,7 +157,7 @@ final class Daemon {
 
         updateOneShot(cfg: &cfg, battery: bat)
         applyCalibrationRequest(cfg: &cfg)
-        applyEnergyModeRequest(cfg: &cfg)
+        applyPowerRequests(cfg: &cfg)
         refreshEnergyMode()
 
         // Инициализация фазы при первом тике и при входе в авто-режим.
@@ -293,35 +293,43 @@ final class Daemon {
         nudgedThisMismatch = false
     }
 
-    /// Выполняет просьбу сменить режим энергии и гасит её.
-    ///
-    /// Режим не наш: его меняют и в Настройках, и в Пункте управления, и
-    /// удерживать его своим значением мы не вправе — иначе отняли бы у
-    /// пользователя системный переключатель. Поэтому поле в конфиге живёт
-    /// ровно один тик: применили — стёрли.
-    private func applyEnergyModeRequest(cfg: inout Config) {
-        guard let requests = cfg.energyModeRequests else { return }
-        // У батареи и у сети свои режимы, как в Настройках: просьба может
-        // касаться одного источника, другого или обоих.
+    /// Настройки питания принадлежат macOS. Забираем просьбы до запуска
+    /// pmset, чтобы по его завершении не затереть следующий выбор в меню.
+    private func applyPowerRequests(cfg: inout Config) {
+        let modes = cfg.energyModeRequests
+        let timers = cfg.sleepTimerRequests
+        guard modes != nil || timers != nil else { return }
+        cfg.energyModeRequests = nil
+        cfg.sleepTimerRequests = nil
+        do {
+            try cfg.save()
+            restoreConfigOwnership()
+        } catch {
+            let message = "Не удалось снять запрос настроек питания: \(error)"
+            if lastError != message { log(message) }
+            lastError = message
+            return
+        }
+
+        lastError = nil
         for source in PowerSourceKey.allCases {
-            guard let requested = requests[source] else { continue }
-            do {
-                try EnergyModes.apply(requested, source: source)
-                log("Режим энергии \(source.humanReadable): \(requested.humanReadable)")
-                lastError = nil
-            } catch {
-                let message = "\(error)"
-                if lastError != message {
-                    log("Не удалось сменить режим энергии \(source.humanReadable): \(message)")
+            if let mode = modes?[source] {
+                do {
+                    try EnergyModes.apply(mode, source: source)
+                    log("Режим энергии \(source.humanReadable): \(mode.humanReadable)")
+                } catch {
+                    log("Не удалось сменить режим энергии \(source.humanReadable): \(error)")
+                    lastError = "\(error)"
                 }
-                lastError = message
+            }
+            do {
+                try timers?.apply(source: source)
+            } catch {
+                log("Не удалось изменить таймеры сна \(source.humanReadable): \(error)")
+                lastError = "\(error)"
             }
         }
-        cfg.energyModeRequests = nil
-        try? cfg.save()
-        restoreConfigOwnership()
-        // Своё же изменение показываем сразу, не дожидаясь очередного опроса.
-        lastEnergyModeRead = .distantPast
+        if modes != nil { lastEnergyModeRead = .distantPast }
     }
 
     private func refreshEnergyMode() {

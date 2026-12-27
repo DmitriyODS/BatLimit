@@ -38,6 +38,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
     private var energyItem: NSMenuItem!
     /// Пункты режима энергии — у батареи и у сети свои, как в Настройках.
     private var energyModeItems: [PowerSourceKey: [NSMenuItem]] = [:]
+    private var sleepItems: [(item: NSMenuItem, source: PowerSourceKey, timer: SleepTimer)] = []
 
     private var monitorItem: NSMenuItem!
     private var settingsItem: NSMenuItem!
@@ -344,6 +345,10 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
         energyItem.submenu = buildEnergyMenu()
         menu.addItem(energyItem)
 
+        let sleepItem = NSMenuItem(title: L("sleep.title"), action: nil, keyEquivalent: "")
+        sleepItem.submenu = buildSleepMenu()
+        menu.addItem(sleepItem)
+
         menu.addItem(.separator())
 
         monitorItem = actionItem(L("menu.monitor"), #selector(openMonitor))
@@ -393,8 +398,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
         submenu.autoenablesItems = false
 
         for source in PowerSourceKey.allCases {
-            submenu.addItem(sectionHeader(source == .battery ? L("menu.energy.battery")
-                                                             : L("menu.energy.ac")))
+            submenu.addItem(sectionHeader(source.localizedTitle))
             energyModeItems[source] = EnergyMode.allCases.map { mode in
                 let item = actionItem(mode.localizedName, #selector(setEnergyMode(_:)))
                 item.tag = energyTag(source, mode)
@@ -405,6 +409,22 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
         }
 
         submenu.addItem(actionItem(L("menu.energy.settings"), #selector(openBatterySettings)))
+        return submenu
+    }
+
+    private func buildSleepMenu() -> NSMenu {
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        for source in PowerSourceKey.allCases {
+            submenu.addItem(sectionHeader(source.localizedTitle))
+            for timer in SleepTimer.allCases {
+                let item = actionItem(timer.menuTitle, #selector(toggleSleepTimer(_:)))
+                sleepItems.append((item, source, timer))
+                submenu.addItem(item)
+            }
+            submenu.addItem(.separator())
+        }
+        submenu.addItem(actionItem(L("menu.sleep.settings"), #selector(openSleepSettings)))
         return submenu
     }
 
@@ -479,6 +499,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
         updateServiceItem(installState)
         updateChargingMenu(cfg: cfg, status: status, live: live)
         updateEnergyMenu(current: energy, live: live)
+        updateSleepMenu(cfg: cfg, enabled: live && installState == .ready)
 
         guard let st = status, installed else {
             titleItem.title = installed
@@ -571,6 +592,15 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
                 item.isEnabled = live
                 item.isHidden = mode == .high && !supportsHighPower[source, default: false]
             }
+        }
+    }
+
+    private func updateSleepMenu(cfg: Config, enabled: Bool) {
+        let timers = enabled ? cfg.sleepTimers() : SleepTimers.current()
+        for (item, source, timer) in sleepItems {
+            let minutes = timers[source, timer]
+            item.state = minutes == 0 ? .on : .off
+            item.isEnabled = enabled && minutes != nil
         }
     }
 
@@ -690,6 +720,15 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
         NSWorkspace.shared.open(url)
     }
 
+    @objc private func toggleSleepTimer(_ sender: NSMenuItem) {
+        guard let entry = sleepItems.first(where: { $0.item === sender }) else { return }
+        mutate { cfg in
+            let minutes = sender.state == .on ? cfg.restoredMinutes(entry.timer, source: entry.source) : 0
+            cfg.setSleepTimer(entry.timer, source: entry.source, minutes: minutes)
+        }
+        settingsWindow.refresh()
+    }
+
     @objc private func openMonitor() { monitorWindow.show() }
 
     @objc private func showPendingUpdate() { updates.checkNow() }
@@ -705,6 +744,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
 
     @objc private func openSettings() { settingsWindow.show(actions: self) }
     @objc private func openLimitsSettings() { settingsWindow.show(actions: self, focus: .limits) }
+    @objc private func openSleepSettings() { settingsWindow.show(actions: self, focus: .sleepTimers) }
 
     @objc private func setLow(_ sender: NSMenuItem)  { mutate { $0.low = sender.tag } }
     @objc private func setHigh(_ sender: NSMenuItem) { mutate { $0.high = sender.tag } }
@@ -747,6 +787,11 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
 
     func settingsSetLimits(low: Int, high: Int) {
         mutate { $0.low = low; $0.high = high }
+    }
+
+    func settingsSetSleepTimer(_ timer: SleepTimer, source: PowerSourceKey, minutes: Int) {
+        mutate { $0.setSleepTimer(timer, source: source, minutes: minutes) }
+        settingsWindow.refresh()
     }
 
     func settingsSetMagSafeLED(_ enabled: Bool) {

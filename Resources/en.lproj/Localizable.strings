@@ -57,6 +57,18 @@
 "energy.low" = "Low Power";
 "energy.high" = "High Power";
 
+/* Energy use */
+"sleep.title" = "Energy Use";
+"menu.sleep.keepDisplayOn" = "Keep Display On";
+"menu.sleep.keepAwake" = "Prevent Mac from Sleeping";
+"menu.sleep.settings" = "Set Sleep Timers…";
+"settings.sleep.display" = "Turn display off";
+"settings.sleep.system" = "Put Mac to sleep";
+"settings.sleep.minutes" = "%d min";
+"settings.sleep.never" = "Never";
+"settings.sleep.note" = "These timers apply when your Mac is idle. Check an item in the battery menu to disable its timer. Uncheck it to restore the previous delay.";
+"settings.sleep.unavailable" = "To change the timers, check the BatLimit service in the Service section below.";
+
 /* Rest of the menu */
 "menu.monitor" = "Monitoring Panel…";
 "menu.settings" = "Settings…";

@@ -65,3 +65,19 @@ extension EnergyMode {
         }
     }
 }
+
+extension PowerSourceKey {
+    var localizedTitle: String {
+        self == .battery ? L("menu.energy.battery") : L("menu.energy.ac")
+    }
+}
+
+extension SleepTimer {
+    var menuTitle: String {
+        self == .display ? L("menu.sleep.keepDisplayOn") : L("menu.sleep.keepAwake")
+    }
+
+    var settingsTitle: String {
+        self == .display ? L("settings.sleep.display") : L("settings.sleep.system")
+    }
+}

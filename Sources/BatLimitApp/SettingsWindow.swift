@@ -10,6 +10,7 @@ import BatLimitCore
 /// Раздел, к которому окно прокручивается при открытии из меню.
 enum SettingsFocus: Hashable {
     case limits
+    case sleepTimers
 }
 
 /// Что окно настроек умеет попросить у приложения. Установка службы и
@@ -22,6 +23,7 @@ protocol SettingsActions: AnyObject {
     func settingsInstallService()
     func settingsUninstallService()
     func settingsSetLimits(low: Int, high: Int)
+    func settingsSetSleepTimer(_ timer: SleepTimer, source: PowerSourceKey, minutes: Int)
     func settingsSetLoginItem(_ enabled: Bool)
     func settingsOpenLoginItems()
     func settingsSetMagSafeLED(_ enabled: Bool)
@@ -42,6 +44,7 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var loginNeedsApproval = false
     @Published private(set) var low = Config.fallback.low
     @Published private(set) var high = Config.fallback.high
+    @Published private(set) var sleepTimers = SleepTimers()
     @Published private(set) var magsafeLED = true
     @Published private(set) var magsafeAvailable = true
     @Published private(set) var dischargeToHigh = false
@@ -60,6 +63,8 @@ final class SettingsModel: ObservableObject {
     /// дёргала бы зарядку на каждом промежуточном значении, а тик таймера
     /// возвращал бы ползунок к записанному.
     private var editingLimits = false
+
+    var canSetSleepTimers: Bool { live && installState == .ready }
 
     /// Шаг ползунков и наименьший зазор между порогами — тот же, что
     /// соблюдает `Config.clamp()`.
@@ -104,6 +109,7 @@ final class SettingsModel: ObservableObject {
         let status = Status.load()
         installState = actions?.serviceInstallState ?? .notInstalled
         live = installState != .notInstalled && (status?.isFresh ?? false)
+        sleepTimers = canSetSleepTimers ? cfg.sleepTimers() : SleepTimers.current()
         loginEnabled = actions?.loginItemEnabled ?? false
         loginNeedsApproval = actions?.loginItemNeedsApproval ?? false
         if !editingLimits {
@@ -192,6 +198,7 @@ struct SettingsView: View {
             Form {
                 generalSection
                 limitsSection
+                sleepSection
                 chargingSection
                 magsafeSection
                 updatesSection
@@ -275,6 +282,58 @@ struct SettingsView: View {
                     .frame(minWidth: 40)
                     .glassCapsule()
             }
+        }
+    }
+
+    // MARK: - Энергопотребление
+
+    private var sleepSection: some View {
+        Section(L("sleep.title")) {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+                GridRow {
+                    Color.clear.frame(width: 0, height: 0)
+                    ForEach(PowerSourceKey.allCases, id: \.self) { source in
+                        Text(source.localizedTitle)
+                            .font(.callout).foregroundStyle(.secondary)
+                            .gridColumnAlignment(.center)
+                    }
+                }
+                ForEach(SleepTimer.allCases, id: \.self) { timer in
+                    GridRow {
+                        Text(timer.settingsTitle).frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(PowerSourceKey.allCases, id: \.self) { source in
+                            sleepPicker(timer, source: source)
+                        }
+                    }
+                }
+            }
+            .disabled(!model.canSetSleepTimers)
+
+            Text(model.canSetSleepTimers ? L("settings.sleep.note") : L("settings.sleep.unavailable"))
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        .id(SettingsFocus.sleepTimers)
+    }
+
+    @ViewBuilder
+    private func sleepPicker(_ timer: SleepTimer, source: PowerSourceKey) -> some View {
+        if let minutes = model.sleepTimers[source, timer] {
+            // Сторонний таймер (например, 7 минут) тоже должен быть виден в списке.
+            let values = Set([1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, minutes])
+            Picker("\(timer.settingsTitle), \(source.localizedTitle)", selection: Binding(
+                get: { minutes },
+                set: { model.actions?.settingsSetSleepTimer(timer, source: source, minutes: $0) })) {
+                ForEach(values.sorted().filter { $0 > 0 }, id: \.self) { value in
+                    Text(L("settings.sleep.minutes", value)).tag(value)
+                }
+                Divider()
+                Text(L("settings.sleep.never")).tag(0)
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .frame(width: 105)
+        } else {
+            Text("—").foregroundStyle(.secondary)
         }
     }
 

@@ -68,6 +68,10 @@ public struct Config: Codable, Equatable {
     /// обоих источников, и строка на месте словаря сломала бы разбор всего
     /// конфига — служба откатилась бы к режиму «выключено».
     public var energyModeRequests: EnergyModePair?
+    /// Служба применяет только разовые просьбы. Последнее ненулевое время
+    /// нужно меню, чтобы вернуть таймер после снятия галочки.
+    public var sleepTimerRequests: SleepTimers?
+    public var savedSleepTimers: SleepTimers?
 
     public static let fallback = Config(mode: .off, low: 30, high: 80,
                                         chargeNow: false, magsafeLED: true)
@@ -91,7 +95,7 @@ public struct Config: Codable, Equatable {
     /// Старые конфиги поля не содержат — считаем подсветку включённой.
     enum CodingKeys: String, CodingKey {
         case mode, low, high, chargeNow, magsafeLED, dischargeToHigh, preventCalibration
-        case calibrationRequest, energyModeRequests
+        case calibrationRequest, energyModeRequests, sleepTimerRequests, savedSleepTimers
     }
 
     public init(from decoder: Decoder) throws {
@@ -106,9 +110,9 @@ public struct Config: Codable, Equatable {
         // Непонятную просьбу пропускаем, а не роняем весь конфиг: она
         // одноразовая, а режим зарядки из-за неё сбросился бы.
         calibrationRequest = try? c.decodeIfPresent(CalibrationRequest.self, forKey: .calibrationRequest)
-        // Непонятную просьбу пропускаем, а не роняем весь конфиг: она
-        // одноразовая, а режим зарядки из-за неё сбросился бы.
         energyModeRequests = try? c.decodeIfPresent(EnergyModePair.self, forKey: .energyModeRequests)
+        sleepTimerRequests = try? c.decodeIfPresent(SleepTimers.self, forKey: .sleepTimerRequests)
+        savedSleepTimers = try? c.decodeIfPresent(SleepTimers.self, forKey: .savedSleepTimers)
         clamp()
     }
 

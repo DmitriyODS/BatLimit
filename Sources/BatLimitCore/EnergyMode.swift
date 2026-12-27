@@ -71,14 +71,6 @@ public struct EnergyModePair: Codable, Equatable {
 }
 
 /// Чтение и запись режима энергии.
-///
-/// Настройки питания живут не в обычном plist-домене: powerd отдаёт их через
-/// IOKit (`IOPMCopyPMPreferences`), а правка через файл прошла бы мимо демона
-/// и не применилась бы. Читать можно без прав, писать — только root, поэтому
-/// запись делает служба, а приложение просит её через config.json.
-///
-/// Символы не объявлены в публичных заголовках IOKit, но экспортируются
-/// фреймворком — берём их через `dlsym`, как это делает сам `pmset`.
 public enum EnergyModes {
     /// Тристабильный ключ: 0 — автоматически, 1 — экономия, 2 — высокая
     /// производительность. Отдельный `HighPowerMode` остался от MacBook Pro 16",
@@ -86,25 +78,13 @@ public enum EnergyModes {
     private static let modeKey = "LowPowerMode"
     private static let legacyHighKey = "HighPowerMode"
 
-    private typealias CopyPreferences = @convention(c) () -> Unmanaged<CFMutableDictionary>?
-    private typealias FeatureIsAvailable = @convention(c) (CFString, CFString?) -> DarwinBoolean
-
-    private static let iokit: UnsafeMutableRawPointer? =
-        dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY)
-
-    private static func symbol<T>(_ name: String, as type: T.Type) -> T? {
-        guard let iokit, let address = dlsym(iokit, name) else { return nil }
-        return unsafeBitCast(address, to: type)
-    }
-
-    private static func preferences() -> [String: Any]? {
-        guard let copy = symbol("IOPMCopyPMPreferences", as: CopyPreferences.self) else { return nil }
-        return copy()?.takeRetainedValue() as? [String: Any]
-    }
-
     /// Режим, выставленный для конкретного источника питания.
     public static func current(source: PowerSourceKey) -> EnergyMode? {
-        guard let settings = preferences()?[source.rawValue] as? [String: Any] else { return nil }
+        mode(in: PowerSettings.preferences(), source: source)
+    }
+
+    private static func mode(in preferences: [String: Any]?, source: PowerSourceKey) -> EnergyMode? {
+        guard let settings = preferences?[source.rawValue] as? [String: Any] else { return nil }
         if (settings[legacyHighKey] as? Int) == 1 { return .high }
         switch settings[modeKey] as? Int {
         case 0:  return .automatic
@@ -121,14 +101,17 @@ public enum EnergyModes {
 
     /// Режимы обоих источников разом.
     public static func current() -> EnergyModePair {
-        EnergyModePair(battery: current(source: .battery), ac: current(source: .ac))
+        let preferences = PowerSettings.preferences()
+        return EnergyModePair(battery: mode(in: preferences, source: .battery),
+                              ac: mode(in: preferences, source: .ac))
     }
 
     /// Поддерживает ли Mac высокую производительность на этом источнике.
     /// На машинах без неё powerd отвечает, что такой возможности нет, —
     /// пункт прячем, а не показываем кнопку, которая ничего не делает.
     public static func supportsHigh(source: PowerSourceKey) -> Bool {
-        guard let available = symbol("IOPMFeatureIsAvailable", as: FeatureIsAvailable.self) else {
+        typealias FeatureIsAvailable = @convention(c) (CFString, CFString?) -> DarwinBoolean
+        guard let available = PowerSettings.symbol("IOPMFeatureIsAvailable", as: FeatureIsAvailable.self) else {
             return false
         }
         return available(legacyHighKey as CFString, source.rawValue as CFString).boolValue
@@ -156,23 +139,48 @@ public enum EnergyModes {
         let flag = source.pmsetFlag
         let highKey = legacyHighKey.lowercased()
         do {
-            try pmset([flag, "powermode", "\(mode.pmsetValue)"])
+            try PowerSettings.pmset([flag, "powermode", "\(mode.pmsetValue)"])
         } catch {
             switch mode {
             case .automatic:
-                try pmset([flag, "lowpowermode", "0"])
-                try? pmset([flag, highKey, "0"])
+                try PowerSettings.pmset([flag, "lowpowermode", "0"])
+                try? PowerSettings.pmset([flag, highKey, "0"])
             case .low:
-                try? pmset([flag, highKey, "0"])
-                try pmset([flag, "lowpowermode", "1"])
+                try? PowerSettings.pmset([flag, highKey, "0"])
+                try PowerSettings.pmset([flag, "lowpowermode", "1"])
             case .high:
-                try? pmset([flag, "lowpowermode", "0"])
-                try pmset([flag, highKey, "1"])
+                try? PowerSettings.pmset([flag, "lowpowermode", "0"])
+                try PowerSettings.pmset([flag, highKey, "1"])
             }
         }
     }
+}
 
-    private static func pmset(_ arguments: [String]) throws {
+/// Настройки питания живут не в обычном plist-домене: powerd отдаёт их через
+/// IOKit (`IOPMCopyPMPreferences`), а правка через файл прошла бы мимо демона
+/// и не применилась бы. Читать можно без прав, писать — только root, поэтому
+/// запись делает служба, а приложение просит её через config.json.
+///
+/// Символы не объявлены в публичных заголовках IOKit, но экспортируются
+/// фреймворком — берём их через `dlsym`, как это делает сам `pmset`.
+enum PowerSettings {
+    private typealias CopyPreferences = @convention(c) () -> Unmanaged<CFMutableDictionary>?
+
+    private static let iokit: UnsafeMutableRawPointer? =
+        dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY)
+
+    static func symbol<T>(_ name: String, as type: T.Type) -> T? {
+        guard let iokit, let address = dlsym(iokit, name) else { return nil }
+        return unsafeBitCast(address, to: type)
+    }
+
+    static func preferences(defaults: Bool = false) -> [String: Any]? {
+        let name = defaults ? "IOPMCopyDefaultPreferences" : "IOPMCopyPMPreferences"
+        guard let copy = symbol(name, as: CopyPreferences.self) else { return nil }
+        return copy()?.takeRetainedValue() as? [String: Any]
+    }
+
+    static func pmset(_ arguments: [String]) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
         process.arguments = arguments
@@ -182,14 +190,14 @@ public enum EnergyModes {
         do {
             try process.run()
         } catch {
-            throw ApplyError.failed("не удалось запустить pmset: \(error)")
+            throw EnergyModes.ApplyError.failed("не удалось запустить pmset: \(error)")
         }
         let data = errors.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
             let text = String(data: data, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            throw ApplyError.failed(text.isEmpty
+            throw EnergyModes.ApplyError.failed(text.isEmpty
                 ? "pmset \(arguments.joined(separator: " ")) вернул код \(process.terminationStatus)"
                 : text)
         }

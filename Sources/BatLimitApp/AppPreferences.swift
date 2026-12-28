@@ -6,6 +6,7 @@ import Foundation
 enum AppPreferences {
     private static let showPercentageKey = "showPercentage"
     private static let showBadgeKey = "showBadge"
+    private static let showSleepBadgesKey = "showSleepBadges"
 
     /// Показывать ли процент заряда текстом рядом со значком.
     static var showPercentage: Bool {
@@ -28,6 +29,15 @@ enum AppPreferences {
         }
         set {
             UserDefaults.standard.set(newValue, forKey: showBadgeKey)
+            NotificationCenter.default.post(name: .appPreferencesChanged, object: nil)
+        }
+    }
+
+    /// Отдельно от зарядки показываем отключённые таймеры экрана и сна.
+    static var showSleepBadges: Bool {
+        get { UserDefaults.standard.bool(forKey: showSleepBadgesKey) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: showSleepBadgesKey)
             NotificationCenter.default.post(name: .appPreferencesChanged, object: nil)
         }
     }

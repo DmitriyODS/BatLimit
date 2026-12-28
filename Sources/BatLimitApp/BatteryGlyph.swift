@@ -1,13 +1,13 @@
 import AppKit
+import BatLimitCore
 
 // Значок батареи для строки меню. Рисуем сами, а не берём готовый символ
 // `battery.*percent`: у системного набора уровень задан ступенями по 25 %,
-// а нам нужен настоящий заряд, метка состояния BatLimit внутри корпуса и
-// цвет режима энергии.
+// а нам нужен настоящий заряд, цвет режима энергии и метки справа от батареи.
 
 enum BatteryGlyph {
 
-    /// Что BatLimit делает с зарядкой — метка внутри корпуса.
+    /// Что BatLimit делает с зарядкой.
     enum Badge {
         case none
         case hold       // зарядка удержана нами
@@ -29,9 +29,7 @@ enum BatteryGlyph {
     }
 
     /// Чем закрашена батарея. Язык тот же, что у системного индикатора:
-    /// жёлтый — экономия энергии, красный — заряд на исходе. Отдельной метки
-    /// режим не получает: внутри корпуса уже живёт состояние зарядки, а две
-    /// метки на одном значке читаются хуже одной.
+    /// жёлтый — экономия энергии, красный — заряд на исходе.
     ///
     /// Синий — высокая производительность. Своего цвета у неё в macOS нет,
     /// но и увидеть включённый режим иначе негде.
@@ -61,11 +59,13 @@ enum BatteryGlyph {
     private static let outlineAlpha: CGFloat = 0.45
     /// Отступ заливки от внутреннего края корпуса.
     private static let fillInset: CGFloat = 2
-    /// Зазор между батареей и меткой состояния и ширина области под метку.
+    /// Перечёркнутым символам нужно чуть больше места, чем метке зарядки.
     private static let badgeGap: CGFloat = 2.5
     private static let badgeBox: CGFloat = 11
+    private static let sleepBadgeBox: CGFloat = 14
 
-    static func image(percentage: Int, badge: Badge, tint: Tint = .normal) -> NSImage {
+    static func image(percentage: Int, badge: Badge, sleepBadges: [SleepTimer],
+                      tint: Tint = .normal) -> NSImage {
         // Цвет из шаблона не переживёт: шаблонный значок строка меню
         // перекрашивает целиком. Поэтому цветную батарею рисуем своими
         // красками — и берём динамические, чтобы она всё же следовала теме.
@@ -73,16 +73,20 @@ enum BatteryGlyph {
         let ink = template ? NSColor.black : NSColor.labelColor
         let fill = tint.color ?? ink
 
-        // Метка состояния теперь стоит справа от батареи, а не внутри корпуса:
-        // в тесной батарейке она читалась плохо. Есть метка — значок шире.
-        let hasBadge = badge.symbolName != nil
-        let width = batteryWidth + (hasBadge ? badgeGap + badgeBox : 0)
+        let chargingWidth = badge.symbolName == nil ? 0 : badgeGap + badgeBox
+        let width = batteryWidth + chargingWidth + CGFloat(sleepBadges.count) * (badgeGap + sleepBadgeBox)
 
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
             drawOutline(ink: ink)
             drawFill(percentage: percentage, color: fill)
             if let name = badge.symbolName {
-                drawBadge(name, ink: ink)
+                drawBadge(name, centerX: batteryWidth + badgeGap + badgeBox / 2, ink: ink)
+            }
+            var x = batteryWidth + chargingWidth
+            for timer in sleepBadges {
+                let name = timer == .display ? "display" : "moon.zzz.fill"
+                drawBadge(name, centerX: x + badgeGap + sleepBadgeBox / 2, ink: ink, slashed: true)
+                x += badgeGap + sleepBadgeBox
             }
             return true
         }
@@ -123,17 +127,36 @@ enum BatteryGlyph {
         NSBezierPath(roundedRect: rect, xRadius: 1.6, yRadius: 1.6).fill()
     }
 
-    /// Метка состояния — справа от батареи. Внутри корпуса она читалась плохо
-    /// (на низком заряде исчезала, на высоком сливалась с заливкой); здесь для
-    /// неё есть место, и рисуется она обычной краской, без хитростей.
-    private static func drawBadge(_ symbolName: String, ink: NSColor) {
+    private static func drawBadge(_ symbolName: String, centerX: CGFloat, ink: NSColor,
+                                  slashed: Bool = false) {
         guard let symbol = tinted(symbolName, pointSize: 11, ink: ink) else { return }
-        let scale = min(badgeBox / symbol.size.width, 12 / symbol.size.height, 1)
+        let box = slashed ? sleepBadgeBox : badgeBox
+        let scale = min(box / symbol.size.width, 12 / symbol.size.height, 1)
         let drawSize = NSSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
-        let rect = NSRect(x: batteryWidth + badgeGap + (badgeBox - drawSize.width) / 2,
+        let rect = NSRect(x: centerX - drawSize.width / 2,
                           y: (height - drawSize.height) / 2,
                           width: drawSize.width, height: drawSize.height)
+        guard slashed, let context = NSGraphicsContext.current?.cgContext else {
+            symbol.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+            return
+        }
+
+        // Вырезаем просвет вокруг черты только в символе, чтобы она читалась
+        // и на светлой, и на тёмной строке меню.
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
         symbol.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
+        let slash = NSBezierPath()
+        slash.move(to: NSPoint(x: centerX - 4.75, y: height / 2 + 4.75))
+        slash.line(to: NSPoint(x: centerX + 4.75, y: height / 2 - 4.75))
+        slash.lineCapStyle = .round
+        context.setBlendMode(.clear)
+        slash.lineWidth = 2.5
+        slash.stroke()
+        context.setBlendMode(.normal)
+        ink.setStroke()
+        slash.lineWidth = 1.2
+        slash.stroke()
+        context.endTransparencyLayer()
     }
 
     /// Символ нужного цвета. Шаблонный значок строка меню красит сама, но в

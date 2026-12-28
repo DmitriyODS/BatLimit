@@ -116,6 +116,8 @@
 "settings.showPercentage.note" = "The charge level icon stays either way. The system battery indicator is turned off separately — in System Settings → Control Center.";
 "settings.showBadge" = "Show the charging state badge";
 "settings.showBadge.note" = "A mark to the right of the battery: pause, bolt, plug. Shows what charging is doing.";
+"settings.showSleepBadges" = "Show Energy Use badges";
+"settings.showSleepBadges.note" = "A crossed-out screen means the display stays on. A crossed-out moon means your Mac stays awake. The badges update when you plug in or unplug your Mac.";
 "settings.section.limits" = "Charge Thresholds";
 "settings.limits.low" = "Lower threshold";
 "settings.limits.high" = "Upper threshold";

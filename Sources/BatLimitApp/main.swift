@@ -489,17 +489,16 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
         // честным, даже когда служба молчит.
         let battery = Battery.read()
 
-        let plugged = battery?.isPluggedIn ?? status?.isPluggedIn ?? false
         let energy = EnergyModes.current()
+        let canSetSleepTimers = live && installState == .ready
+        let timers = canSetSleepTimers ? cfg.sleepTimers() : SleepTimers.current()
 
-        // Цвет значка — режим того источника, от которого ноутбук работает
-        // сейчас: так же выбирает и сама macOS.
-        applyIndicator(battery: battery, status: status, energy: energy[plugged ? .ac : .battery],
+        applyIndicator(battery: battery, status: status, energyModes: energy, timers: timers,
                        live: live, starting: starting)
         updateServiceItem(installState)
         updateChargingMenu(cfg: cfg, status: status, live: live)
         updateEnergyMenu(current: energy, live: live)
-        updateSleepMenu(cfg: cfg, enabled: live && installState == .ready)
+        updateSleepMenu(timers: timers, enabled: canSetSleepTimers)
 
         guard let st = status, installed else {
             titleItem.title = installed
@@ -595,8 +594,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
         }
     }
 
-    private func updateSleepMenu(cfg: Config, enabled: Bool) {
-        let timers = enabled ? cfg.sleepTimers() : SleepTimers.current()
+    private func updateSleepMenu(timers: SleepTimers, enabled: Bool) {
         for (item, source, timer) in sleepItems {
             let minutes = timers[source, timer]
             item.state = minutes == 0 ? .on : .off
@@ -608,20 +606,33 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
     private lazy var supportsHighPower: [PowerSourceKey: Bool] = Dictionary(
         uniqueKeysWithValues: PowerSourceKey.allCases.map { ($0, EnergyModes.supportsHigh(source: $0)) })
 
-    private func applyIndicator(battery: BatteryInfo?, status: Status?, energy: EnergyMode?,
-                                live: Bool, starting: Bool) {
+    private func applyIndicator(battery: BatteryInfo?, status: Status?, energyModes: EnergyModePair,
+                                timers: SleepTimers, live: Bool, starting: Bool) {
         guard let button = statusItem.button else { return }
 
         let percentage = battery?.percentage ?? status?.percentage
-        let plugged = battery?.isPluggedIn ?? status?.isPluggedIn ?? false
         let charging = battery?.isCharging ?? status?.isCharging ?? false
 
+        // Цвет батареи и значки сна относятся к одному и тому же источнику питания.
+        let source: PowerSourceKey? = (battery?.isPluggedIn ?? status?.isPluggedIn).map {
+            $0 ? .ac : .battery
+        }
+        let plugged = source == .ac
+        let energy = source.flatMap { energyModes[$0] }
+        let sleepBadges: [SleepTimer]
+        if AppPreferences.showSleepBadges, let source {
+            sleepBadges = SleepTimer.allCases.filter { timers[source, $0] == 0 }
+        } else {
+            sleepBadges = []
+        }
+
         let badge: BatteryGlyph.Badge
+        var toolTip: String?
         if !live {
             // При входе в систему приложение стартует раньше службы. Тревожить
             // восклицательным знаком в это окно не за что: подождём и промолчим.
             badge = starting ? .none : .warning
-            button.toolTip = starting ? L("icon.tooltip.starting") : L("icon.tooltip.silent")
+            toolTip = starting ? L("icon.tooltip.starting") : L("icon.tooltip.silent")
         } else if let st = status {
             // Метку состояния можно выключить в настройках — кому она не нужна.
             // Тревожный «!» (служба молчит) остаётся выше, отдельной веткой:
@@ -642,16 +653,19 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate, Set
             } else {
                 badge = .none
             }
-            button.toolTip = L("icon.tooltip", st.percentage, st.localizedPhase)
+            toolTip = L("icon.tooltip", st.percentage, st.localizedPhase)
                 + (energy.map { "\n" + L("icon.tooltip.energy", $0.localizedName) } ?? "")
         } else {
             badge = .none
-            button.toolTip = nil
         }
 
-        button.image = BatteryGlyph.image(percentage: percentage ?? 0, badge: badge,
-                                          tint: tint(percentage: percentage, plugged: plugged,
-                                                     energy: energy))
+        for timer in sleepBadges {
+            toolTip? += "\n" + timer.menuTitle
+        }
+        button.toolTip = toolTip
+        button.image = BatteryGlyph.image(
+            percentage: percentage ?? 0, badge: badge, sleepBadges: sleepBadges,
+            tint: tint(percentage: percentage, plugged: plugged, energy: energy))
         if AppPreferences.showPercentage {
             // Цифры моноширинные: иначе значок дёргался бы на каждом проценте.
             button.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)

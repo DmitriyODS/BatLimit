@@ -90,6 +90,15 @@ final class SettingsModel: ObservableObject {
         }
     }
 
+    var showSleepBadges: Bool {
+        get { AppPreferences.showSleepBadges }
+        set {
+            guard newValue != AppPreferences.showSleepBadges else { return }
+            objectWillChange.send()
+            AppPreferences.showSleepBadges = newValue
+        }
+    }
+
     func start() {
         refresh()
         // Режим .common: иначе состояние службы замирало бы на время
@@ -249,6 +258,10 @@ struct SettingsView: View {
                 get: { model.showBadge },
                 set: { model.showBadge = $0 }))
             Text(L("settings.showBadge.note"))
+                .font(.callout).foregroundStyle(.secondary)
+
+            Toggle(L("settings.showSleepBadges"), isOn: $model.showSleepBadges)
+            Text(L("settings.showSleepBadges.note"))
                 .font(.callout).foregroundStyle(.secondary)
         }
     }
